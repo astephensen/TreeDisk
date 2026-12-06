@@ -28,6 +28,7 @@ struct ContentView: View {
         .task {
             if CommandLine.arguments.contains(DemoData.launchArgument) { model.showDemo() }
             #if DEBUG
+            DemoScreenshot.prepare(model)
             await DemoScreenshot.saveIfRequested()
             #endif
         }

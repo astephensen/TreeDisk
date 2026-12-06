@@ -7,6 +7,30 @@ enum DemoScreenshot {
     static let launchArgument = "--screenshot"
     static let sizeArgument = "--size"
 
+    /// Sets up the view to capture: `--open=Developer/Docker` moves the chart to a folder,
+    /// `--highlight=Movies` highlights an item of the folder on show, and `--dark` uses dark mode.
+    static func prepare(_ model: ScanModel) {
+        if CommandLine.arguments.contains("--dark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
+        if let path = nodes(named: value(of: "--open"), in: model.stack.last) { model.open(path) }
+        if let path = nodes(named: value(of: "--highlight"), in: model.stack.last) { model.highlightedPath = path }
+    }
+
+    private static func value(of option: String) -> String? {
+        CommandLine.arguments.first { $0.hasPrefix(option + "=") }.map { String($0.dropFirst(option.count + 1)) }
+    }
+
+    /// The items named by a `/`-separated path below `folder`.
+    private static func nodes(named path: String?, in folder: FileNode?) -> [FileNode]? {
+        guard let path, var folder else { return nil }
+        var nodes: [FileNode] = []
+        for name in path.split(separator: "/") {
+            guard let match = folder.children.first(where: { $0.name == name }) else { return nil }
+            nodes.append(match)
+            folder = match
+        }
+        return nodes.isEmpty ? nil : nodes
+    }
+
     static func saveIfRequested() async {
         let arguments = CommandLine.arguments
         guard let argument = arguments.first(where: { $0.hasPrefix(launchArgument) }) else { return }

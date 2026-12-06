@@ -17,5 +17,5 @@ DerivedData/
 .build/
 .swiftpm/
 
-# App Store screenshots, made by scripts/appstore-screenshot.sh
+# App Store screenshots, made by scripts/appstore-screenshots.sh
 appstore/
