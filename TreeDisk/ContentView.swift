@@ -25,6 +25,12 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 820, minHeight: 560)
+        .task {
+            if CommandLine.arguments.contains(DemoData.launchArgument) { model.showDemo() }
+            #if DEBUG && os(macOS)
+            await DemoScreenshot.saveIfRequested()
+            #endif
+        }
         .fileImporter(isPresented: $isPickingFolder, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { model.scan(url) }
         }
@@ -85,7 +91,7 @@ private struct ResultsView: View {
                 }
             }
         }
-        .navigationTitle(model.stack.first?.name ?? "Aldisk")
+        .navigationTitle(model.stack.first?.name ?? "TreeDisk")
         .confirmationDialog(
             "Move “\(model.trashCandidate?.last?.name ?? "")” to the Trash?",
             isPresented: Binding(get: { model.trashCandidate != nil },
@@ -163,7 +169,7 @@ private struct SummaryBar: View {
             if model.unreadableCount > 0 {
                 Label("\(model.unreadableCount.formatted()) folders couldn’t be read", systemImage: "lock")
                     .foregroundStyle(.orange)
-                    .help("Grant Aldisk Full Disk Access in System Settings › Privacy & Security to include them.")
+                    .help("Grant TreeDisk Full Disk Access in System Settings › Privacy & Security to include them.")
             }
             if model.isRefreshing {
                 ProgressView()
@@ -197,7 +203,7 @@ private struct WelcomeView: View {
                 .scaleEffect(isDropTargeted ? 1.08 : 1)
                 .animation(.spring(duration: 0.3, bounce: 0.5), value: isDropTargeted)
                 .padding(.bottom, 12)
-            Text("Aldisk")
+            Text("TreeDisk")
                 .font(.largeTitle.weight(.bold))
             Text("See what’s taking up space on your Mac.")
                 .font(.title3)

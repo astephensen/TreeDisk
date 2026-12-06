@@ -13,7 +13,7 @@ nonisolated enum ScanCache {
         let resume: ResumePoint?
     }
 
-    private static let magic: UInt32 = 0x4B44_4C41 // "ALDK"
+    private static let magic: UInt32 = 0x4545_5254 // "TREE"
     private static let version: UInt8 = 1
     private static let maximumAge: TimeInterval = 30 * 24 * 3600
 
@@ -61,7 +61,7 @@ nonisolated enum ScanCache {
         }
         let digest = SHA256.hash(data: Data(url.path(percentEncoded: false).utf8))
         let name = digest.prefix(16).map { String(format: "%02x", $0) }.joined()
-        return caches.appending(path: "Scans", directoryHint: .isDirectory).appending(path: name + ".aldiskscan")
+        return caches.appending(path: "Scans", directoryHint: .isDirectory).appending(path: name + ".treedisk")
     }
 
     private static func removeOldFiles(in directory: URL) {

@@ -11,20 +11,20 @@
     ],
   },
   "files": [
-    { "kind": "folder", "path": "Aldisk", "target-membership": [ "Aldisk" ] },
+    { "kind": "folder", "path": "TreeDisk", "target-membership": [ "TreeDisk" ] },
     {
       "kind": "group",
       "name": "Products",
       "children": [
-        { "path": "<PRODUCTS>/Aldisk.app", "id": "000000000000000000000120", "type": "wrapper.application", "index": false },
+        { "path": "<PRODUCTS>/TreeDisk.app", "id": "000000000000000000000120", "type": "wrapper.application", "index": false },
       ],
     },
   ],
   "targets": [
     {
-      "name": "Aldisk",
+      "name": "TreeDisk",
       "id": "000000000000000100000000",
-      "product": "Products/Aldisk.app",
+      "product": "Products/TreeDisk.app",
       "product-type": "application",
       "build-phases": [
         "compile-sources",

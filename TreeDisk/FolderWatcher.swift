@@ -95,7 +95,7 @@ nonisolated final class FolderWatcher: Sendable {
             since ?? FSEventStreamEventId(kFSEventStreamEventIdSinceNow), Self.latency,
             FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes))
         if let created {
-            FSEventStreamSetDispatchQueue(created, DispatchQueue(label: "Aldisk.FolderWatcher", qos: .utility))
+            FSEventStreamSetDispatchQueue(created, DispatchQueue(label: "TreeDisk.FolderWatcher", qos: .utility))
             if FSEventStreamStart(created) {
                 stream = created
             } else {

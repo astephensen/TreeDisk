@@ -77,6 +77,18 @@ final class ScanModel {
         startSession(useCache: false)
     }
 
+    /// Shows the built-in sample tree instead of a real folder (see `DemoData`).
+    func showDemo() {
+        close()
+        links = LinkRegistry()
+        scanDuration = nil
+        let tree = DemoData.makeTree()
+        show(tree, keepingNavigation: false)
+        let total: Int64 = 494_000_000_000
+        volume = VolumeInfo(name: "Macintosh HD", total: total, available: total - tree.size - 38_000_000_000,
+                            isScanRootTheVolume: false)
+    }
+
     private func startSession(useCache: Bool) {
         guard let url = rootURL else { return }
         highlightedPath = nil
