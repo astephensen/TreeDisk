@@ -43,10 +43,6 @@ A few places to start reading:
 - `ScanCache.swift` saves scan results so folders open quickly next time.
 - `SunburstView.swift` draws the chart.
 
-## Check it yourself
-
-The app can read your files, so you shouldn't have to take my word for what it does with them. The [website](https://treedisk.com) has a prompt you can paste into an AI assistant to review this code before you install anything.
-
 ## Licence
 
 The code is under the [MIT licence](LICENSE). The TreeDisk name and icon are not part of that licence, so please don't use them in a way that suggests your own version is the official app.
