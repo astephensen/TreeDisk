@@ -19,7 +19,7 @@ TreeDisk shows you what's taking up space on your Mac. Pick a folder or a whole 
 
 ## Building it
 
-You need Xcode and macOS 27.2 or later.
+You need a recent Xcode. The app runs on macOS 15 or later.
 
 1. Open `TreeDisk.xcodeproj` in Xcode.
 2. Choose the TreeDisk scheme and press Run.
