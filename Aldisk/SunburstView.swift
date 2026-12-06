@@ -107,7 +107,7 @@ struct SunburstView: View {
             return Color(hue: hue, saturation: 0.72 - depthFade * 0.3, brightness: 0.95 - depthFade * 0.25)
         case .file:
             return Color(hue: hue, saturation: 0.28, brightness: 0.80 - depthFade * 0.2)
-        case .unreadableDirectory:
+        case .unreadableDirectory, .cloudOnlyDirectory:
             return Color.gray.opacity(0.3)
         }
     }
@@ -209,6 +209,7 @@ private struct CenterLabel: View {
         case .file: nil
         case .directory: node.fileCount == 1 ? "1 file" : "\(node.fileCount.formatted()) files"
         case .unreadableDirectory: "Couldn’t be read"
+        case .cloudOnlyDirectory: "In the cloud only"
         }
     }
 }

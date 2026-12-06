@@ -80,6 +80,7 @@ private struct ItemRow: View {
         switch node.kind {
         case .directory: "folder.fill"
         case .unreadableDirectory: "lock.fill"
+        case .cloudOnlyDirectory: "icloud"
         case .file: "doc.fill"
         }
     }

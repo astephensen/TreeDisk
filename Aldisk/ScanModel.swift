@@ -21,65 +21,181 @@ final class ScanModel {
     private(set) var phase: Phase = .idle
     private(set) var rootURL: URL?
     private(set) var root: FileNode?
-    private(set) var unreadableCount = 0
     private(set) var volume: VolumeInfo?
-    private(set) var scanDuration: Duration = .zero
+    /// How long the last full scan took; `nil` when the results came from the cache.
+    private(set) var scanDuration: Duration?
+    /// `true` while saved results are on screen and still being brought up to date.
+    private(set) var isRefreshing = false
 
     /// Navigation path from the root to the node at the centre of the chart.
     private(set) var stack: [FileNode] = [] {
         didSet { layout = stack.last.map(SunburstLayout.init(center:)) }
     }
     private(set) var layout: SunburstLayout?
+    /// Changes when the chart moves to a different folder, but not when its contents are refreshed.
+    private(set) var navigationID = 0
 
     /// The item the pointer is over, in the chart or the list.
     var highlightedPath: [FileNode]?
 
-    private var scanTask: Task<Void, Never>?
+    /// An item waiting for the user to confirm moving it to the Trash, as a path from the root.
+    var trashCandidate: [FileNode]?
+    /// The last Trash failure, shown in an alert.
+    var trashError: String?
+
+    private var sessionTask: Task<Void, Never>?
     private var accessedURL: URL?
+    private var links = LinkRegistry()
 
     var current: FileNode? { stack.last }
     var isScanning: Bool { if case .scanning = phase { true } else { false } }
+    var unreadableCount: Int { Int(root?.unreadableCount ?? 0) }
+    var cloudOnlyCount: Int { Int(root?.cloudOnlyCount ?? 0) }
+
+    /// Saved results are rewritten at most this often while live changes keep arriving.
+    private static let saveInterval: Duration = .seconds(60)
 
     // MARK: Scanning
 
+    /// Shows `url`: instantly from saved results if it was scanned before, otherwise after a scan.
+    /// Either way the results then follow changes on disk for as long as the folder stays open.
     func scan(_ url: URL) {
         cancelScan()
         releaseAccess()
         // Folders picked in the open panel are security-scoped in the sandbox.
         if url.startAccessingSecurityScopedResource() { accessedURL = url }
         rootURL = url
-        startScan()
+        root = nil
+        stack = []
+        startSession(useCache: true)
     }
 
+    /// Scans the folder again from scratch, ignoring saved results.
     func rescan() {
         guard rootURL != nil else { return }
         cancelScan()
-        startScan()
+        startSession(useCache: false)
     }
 
-    private func startScan() {
+    private func startSession(useCache: Bool) {
         guard let url = rootURL else { return }
-        let progress = ScanProgress()
-        phase = .scanning(progress)
         highlightedPath = nil
+        isRefreshing = false
         volume = Self.volumeInfo(for: url)
+        if !useCache || root == nil { phase = .scanning(ScanProgress()) }
 
-        let clock = ContinuousClock()
-        let start = clock.now
-        scanTask = Task {
-            let tree = await DiskScanner.scan(url, progress: progress)
+        sessionTask = Task {
+            let logID = FolderWatcher.logID(for: url)
+            var watcher: FolderWatcher?
+            defer { watcher?.stop() }
+            /// The event log position the tree on screen is known to include.
+            var appliedEventID: UInt64?
+
+            if useCache, let saved = await ScanCache.load(for: url), !Task.isCancelled {
+                links = LinkRegistry(restoringFrom: saved.root)
+                scanDuration = nil
+                show(saved.root, keepingNavigation: false)
+                isRefreshing = true
+                // Replay what changed since the results were saved, if the event log still covers it.
+                if let resume = saved.resume, resume.logID == logID {
+                    let resumed = FolderWatcher(url, since: resume.eventID)
+                    if resumed.isWatching {
+                        watcher = resumed
+                        appliedEventID = resume.eventID
+                    }
+                }
+            }
             guard !Task.isCancelled else { return }
-            root = tree
-            stack = [tree]
-            unreadableCount = progress.unreadableCount
-            scanDuration = clock.now - start
-            phase = .finished
+
+            if watcher == nil {
+                // No usable saved results: scan everything, collecting changes made meanwhile.
+                let started = FolderWatcher(url)
+                watcher = started
+                let scanLinks = LinkRegistry()
+                let progress = ScanProgress(links: scanLinks)
+                if isScanning { phase = .scanning(progress) }
+                let clock = ContinuousClock()
+                let start = clock.now
+                let tree = await DiskScanner.scan(url, progress: progress)
+                guard !Task.isCancelled else { return }
+                links = scanLinks
+                scanDuration = clock.now - start
+                show(tree, keepingNavigation: !isScanning)
+                appliedEventID = started.startEventID
+                await save(url, eventID: appliedEventID, logID: logID)
+            }
+            guard let watcher, !Task.isCancelled else { return }
+            if watcher.takeChanges(peekingOnly: true).isCaughtUp { isRefreshing = false }
+
+            var lastSave = ContinuousClock.now
+            var hasUnsavedChanges = false
+            for await _ in watcher.signals {
+                let batch = watcher.takeChanges()
+                if !batch.changes.isEmpty, let previous = root {
+                    let tree = await DiskScanner.update(previous, at: url, changes: batch.changes,
+                                                        progress: ScanProgress(links: links))
+                    guard !Task.isCancelled else { return }
+                    // The tree may have been edited (Trash) while the update ran; if so, redo it later.
+                    if root === previous {
+                        show(tree, keepingNavigation: true)
+                        appliedEventID = batch.eventID ?? appliedEventID
+                        hasUnsavedChanges = true
+                    } else {
+                        watcher.putBack(batch)
+                    }
+                }
+                let justCaughtUp = isRefreshing && batch.isCaughtUp
+                if justCaughtUp { isRefreshing = false }
+                if hasUnsavedChanges, justCaughtUp || ContinuousClock.now - lastSave > Self.saveInterval {
+                    await save(url, eventID: appliedEventID, logID: logID)
+                    lastSave = .now
+                    hasUnsavedChanges = false
+                }
+            }
         }
     }
 
+    private func save(_ url: URL, eventID: UInt64?, logID: String?) async {
+        guard let root else { return }
+        var resume: ResumePoint?
+        if let eventID, let logID { resume = ResumePoint(eventID: eventID, logID: logID) }
+        await ScanCache.save(root, for: url, resume: resume)
+    }
+
+    /// Puts `tree` on screen. With `keepingNavigation`, the chart stays on the folder it was
+    /// showing (found again by name) instead of returning to the top.
+    private func show(_ tree: FileNode, keepingNavigation: Bool) {
+        var newStack = [tree]
+        var newHighlight: [FileNode]?
+        if keepingNavigation {
+            for old in stack.dropFirst() {
+                guard let match = newStack[newStack.count - 1].children.first(where: {
+                    $0.name == old.name && $0.canOpen
+                }) else { break }
+                newStack.append(match)
+            }
+            if newStack.count == stack.count, var folder = newStack.last, let oldHighlight = highlightedPath {
+                var path: [FileNode] = []
+                for old in oldHighlight {
+                    guard let match = folder.children.first(where: { $0.name == old.name }) else { break }
+                    path.append(match)
+                    folder = match
+                }
+                if path.count == oldHighlight.count { newHighlight = path }
+            }
+        }
+        if !keepingNavigation || newStack.count != stack.count { navigationID += 1 }
+        root = tree
+        stack = newStack
+        highlightedPath = newHighlight
+        if let rootURL { volume = Self.volumeInfo(for: rootURL) }
+        phase = .finished
+    }
+
     func cancelScan() {
-        scanTask?.cancel()
-        scanTask = nil
+        sessionTask?.cancel()
+        sessionTask = nil
+        isRefreshing = false
         if isScanning { phase = root == nil ? .idle : .finished }
     }
 
@@ -105,28 +221,73 @@ final class ScanModel {
     func open(_ relativePath: [FileNode]) {
         guard let last = relativePath.last, last.canOpen else { return }
         highlightedPath = nil
+        navigationID += 1
         stack += relativePath
     }
 
     func goUp() {
         guard stack.count > 1 else { return }
         highlightedPath = nil
+        navigationID += 1
         stack.removeLast()
     }
 
     func goTo(depth: Int) {
         guard depth >= 0, depth < stack.count else { return }
         highlightedPath = nil
+        navigationID += 1
         stack.removeSubrange((depth + 1)...)
     }
 
     /// File URL of an item given by a path relative to the current centre.
     func url(for relativePath: [FileNode]) -> URL? {
+        url(forPathFromRoot: Array(stack.dropFirst()) + relativePath)
+    }
+
+    private func url(forPathFromRoot path: [FileNode]) -> URL? {
         guard var url = rootURL else { return nil }
-        for node in stack.dropFirst() + relativePath {
+        for node in path {
             url.append(path: node.name, directoryHint: node.isDirectory ? .isDirectory : .notDirectory)
         }
         return url
+    }
+
+    // MARK: Trash
+
+    /// Asks for confirmation before moving the item at `relativePath` (relative to the centre) to the Trash.
+    func requestTrash(_ relativePath: [FileNode]) {
+        guard !relativePath.isEmpty else { return }
+        trashCandidate = Array(stack.dropFirst()) + relativePath
+    }
+
+    func confirmTrash() {
+        guard let path = trashCandidate, let url = url(forPathFromRoot: path) else { return }
+        trashCandidate = nil
+        do {
+            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+        } catch {
+            trashError = error.localizedDescription
+            return
+        }
+        removeFromTree(path)
+    }
+
+    /// Takes a trashed item out of the tree and keeps the chart centred on the same folder.
+    private func removeFromTree(_ path: [FileNode]) {
+        guard let root else { return }
+        let newRoot = root.removing(path[...])
+        if newRoot !== root, let removed = path.last { links.releaseAll(in: removed) }
+        // The folders on the navigation stack were rebuilt; find their replacements by name.
+        var newStack = [newRoot]
+        for old in stack.dropFirst() {
+            guard let replacement = newStack.last?.children.first(where: { $0.name == old.name && $0.isDirectory })
+            else { break }
+            newStack.append(replacement)
+        }
+        highlightedPath = nil
+        if newStack.count != stack.count { navigationID += 1 }
+        self.root = newRoot
+        stack = newStack
     }
 
     // MARK: Volume

@@ -65,7 +65,7 @@ private struct ResultsView: View {
                     Breadcrumbs(model: model)
                 }
                 SunburstView(layout: layout, model: model)
-                    .id(ObjectIdentifier(current))
+                    .id(model.navigationID)
                     .transition(.scale(scale: 0.85).combined(with: .opacity))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 SummaryBar(model: model)
@@ -78,6 +78,7 @@ private struct ResultsView: View {
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button("Rescan", systemImage: "arrow.clockwise") { model.rescan() }
+                        .help("Scan everything again from scratch")
                         .keyboardShortcut("r")
                     Button("Choose Folder…", systemImage: "folder.badge.plus", action: chooseFolder)
                         .keyboardShortcut("o")
@@ -85,6 +86,27 @@ private struct ResultsView: View {
             }
         }
         .navigationTitle(model.stack.first?.name ?? "Aldisk")
+        .confirmationDialog(
+            "Move “\(model.trashCandidate?.last?.name ?? "")” to the Trash?",
+            isPresented: Binding(get: { model.trashCandidate != nil },
+                                 set: { if !$0 { model.trashCandidate = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Move to Trash", role: .destructive) { model.confirmTrash() }
+            Button("Cancel", role: .cancel) { model.trashCandidate = nil }
+        } message: {
+            if let node = model.trashCandidate?.last {
+                Text("This frees \(node.size.formatted(.byteCount(style: .file))) once the Trash is emptied. "
+                     + "You can put it back from the Trash until then.")
+            }
+        }
+        .alert("Couldn’t Move to Trash",
+               isPresented: Binding(get: { model.trashError != nil },
+                                    set: { if !$0 { model.trashError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(model.trashError ?? "")
+        }
     }
 }
 
@@ -133,13 +155,26 @@ private struct SummaryBar: View {
                           : "")
             }
             Spacer()
+            if model.cloudOnlyCount > 0 {
+                Label("\(model.cloudOnlyCount.formatted()) cloud-only folders skipped", systemImage: "icloud")
+                    .foregroundStyle(.secondary)
+                    .help("These folders are stored in iCloud or another cloud service and take up no space on this disk.")
+            }
             if model.unreadableCount > 0 {
                 Label("\(model.unreadableCount.formatted()) folders couldn’t be read", systemImage: "lock")
                     .foregroundStyle(.orange)
                     .help("Grant Aldisk Full Disk Access in System Settings › Privacy & Security to include them.")
             }
-            Text("Scanned in \(model.scanDuration.formatted(.units(allowed: [.minutes, .seconds], width: .narrow)))")
-                .foregroundStyle(.secondary)
+            if model.isRefreshing {
+                ProgressView()
+                    .controlSize(.small)
+                Text("Updating…")
+                    .foregroundStyle(.secondary)
+                    .help("Showing saved results while changes since the last scan are picked up.")
+            } else if let duration = model.scanDuration {
+                Text("Scanned in \(duration.formatted(.units(allowed: [.minutes, .seconds], width: .narrow)))")
+                    .foregroundStyle(.secondary)
+            }
         }
         .font(.callout)
         .labelStyle(.titleAndIcon)

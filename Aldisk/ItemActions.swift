@@ -24,6 +24,10 @@ struct ItemActions: View {
                 Button("Copy Path", systemImage: "doc.on.doc") {
                     copy(url.path(percentEncoded: false))
                 }
+                Divider()
+                Button("Move to Trash…", systemImage: "trash", role: .destructive) {
+                    model.requestTrash(path)
+                }
             }
         }
     }
