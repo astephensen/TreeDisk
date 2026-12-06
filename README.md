@@ -4,7 +4,7 @@
 
 TreeDisk shows you what's taking up space on your Mac. Pick a folder or a whole drive and it draws it as a ring chart, so the biggest things are the easiest to spot.
 
-![TreeDisk showing a home folder as a ring chart](website/screenshot.png)
+![TreeDisk showing a home folder as a ring chart](docs/screenshot.png)
 
 [Download on the Mac App Store](https://apps.apple.com/app/id6843547281?mt=12) · [treedisk.com](https://treedisk.com)
 
@@ -50,5 +50,3 @@ The app can read your files, so you shouldn't have to take my word for what it d
 ## Licence
 
 The code is under the [MIT licence](LICENSE). The TreeDisk name and icon are not part of that licence, so please don't use them in a way that suggests your own version is the official app.
-
-Made by [Alan Stephensen](https://alan.io) in Sydney.
