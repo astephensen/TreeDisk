@@ -1,8 +1,6 @@
 import Foundation
 import Synchronization
-#if os(macOS)
 import CoreServices
-#endif
 
 /// The set of folders that changed since the tree was last brought up to date,
 /// stored as a tree of path components below the scan root.
@@ -44,7 +42,7 @@ nonisolated struct ResumePoint: Sendable, Equatable {
 ///
 /// `signals` yields whenever there is something new to pick up with `takeChanges()`.
 /// FSEvents reports changes per folder ("something in here changed"), which is exactly
-/// what the scanner needs to re-read. On platforms without FSEvents nothing is ever reported.
+/// what the scanner needs to re-read.
 nonisolated final class FolderWatcher: Sendable {
     struct Batch: Sendable {
         var changes = ChangeTree()
@@ -58,10 +56,8 @@ nonisolated final class FolderWatcher: Sendable {
     /// The event log position when watching began.
     let startEventID: UInt64
     private let sink: Sink
-    #if os(macOS)
     private nonisolated(unsafe) let stream: FSEventStreamRef?
     private let isStopped = Atomic<Bool>(false)
-    #endif
 
     /// Seconds FSEvents waits to batch changes together before reporting them.
     private static let latency = 1.0
@@ -73,7 +69,6 @@ nonisolated final class FolderWatcher: Sendable {
         self.signals = signals
         sink = Sink(root: Self.realPath(of: url), isCaughtUp: since == nil, continuation: continuation)
 
-        #if os(macOS)
         startEventID = FSEventsGetCurrentEventId()
         var context = FSEventStreamContext(
             version: 0,
@@ -108,20 +103,13 @@ nonisolated final class FolderWatcher: Sendable {
             Unmanaged.passUnretained(sink).release()
             stream = nil
         }
-        #else
-        startEventID = 0
-        #endif
     }
 
     deinit { stop() }
 
     /// Whether changes are actually being delivered.
     var isWatching: Bool {
-        #if os(macOS)
         stream != nil
-        #else
-        false
-        #endif
     }
 
     /// The changes collected since the last call. With `peekingOnly` they stay collected.
@@ -131,18 +119,15 @@ nonisolated final class FolderWatcher: Sendable {
     func putBack(_ batch: Batch) { sink.putBack(batch) }
 
     func stop() {
-        #if os(macOS)
         guard let stream, !isStopped.exchange(true, ordering: .relaxed) else { return }
         FSEventStreamStop(stream)
         FSEventStreamInvalidate(stream)
         FSEventStreamRelease(stream)
-        #endif
         sink.finish()
     }
 
     /// Identifies the event log covering `url`, or `nil` if its volume keeps none.
     static func logID(for url: URL) -> String? {
-        #if os(macOS)
         func id(of path: String) -> String? {
             var info = stat()
             guard stat(path, &info) == 0, let uuid = FSEventsCopyUUIDForDevice(info.st_dev) else { return nil }
@@ -153,9 +138,6 @@ nonisolated final class FolderWatcher: Sendable {
         // A scan of the startup disk also covers the data volume, which keeps its own log.
         if path == "/", let data = id(of: "/System/Volumes/Data") { result += "+" + data }
         return result
-        #else
-        return nil
-        #endif
     }
 
     /// Events carry real paths, so symlinks in the root have to be resolved before comparing.
@@ -199,7 +181,6 @@ nonisolated final class FolderWatcher: Sendable {
 
         func finish() { continuation.finish() }
 
-        #if os(macOS)
         func record(_ paths: [String], flags: UnsafeBufferPointer<FSEventStreamEventFlags>,
                     ids: UnsafeBufferPointer<FSEventStreamEventId>) {
             let deepFlags = FSEventStreamEventFlags(
@@ -226,6 +207,5 @@ nonisolated final class FolderWatcher: Sendable {
             }
             if didRecord { continuation.yield() }
         }
-        #endif
     }
 }

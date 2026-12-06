@@ -122,7 +122,7 @@ nonisolated enum DiskScanner {
 
     private static let bulkBufferSize = 128 * 1024
 
-    /// Object types as reported by `ATTR_CMN_OBJTYPE` (`enum vtype`, which the iOS SDK leaves out).
+    /// Object types as reported by `ATTR_CMN_OBJTYPE` (`enum vtype`).
     private static let vnodeRegular: UInt32 = 1
     private static let vnodeDirectory: UInt32 = 2
     private static let vnodeSymlink: UInt32 = 5

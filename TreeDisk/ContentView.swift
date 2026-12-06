@@ -27,7 +27,7 @@ struct ContentView: View {
         .frame(minWidth: 820, minHeight: 560)
         .task {
             if CommandLine.arguments.contains(DemoData.launchArgument) { model.showDemo() }
-            #if DEBUG && os(macOS)
+            #if DEBUG
             await DemoScreenshot.saveIfRequested()
             #endif
         }
@@ -48,10 +48,8 @@ private struct BareWindow: ViewModifier {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea()
-            #if os(macOS)
             .toolbar(removing: .title)
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-            #endif
     }
 }
 
@@ -250,19 +248,11 @@ private struct WelcomeView: View {
 /// The app's own icon, as the system renders it (so it always matches `AppIcon.icon`).
 private struct AppIconImage: View {
     var body: some View {
-        #if os(macOS)
         Image(nsImage: NSApplication.shared.applicationIconImage)
             .resizable()
             .interpolation(.high)
             .aspectRatio(contentMode: .fit)
             .accessibilityHidden(true)
-        #else
-        Image(systemName: "chart.pie.fill")
-            .resizable()
-            .aspectRatio(contentMode: .fit)
-            .padding(30)
-            .accessibilityHidden(true)
-        #endif
     }
 }
 

@@ -1,4 +1,4 @@
-#if DEBUG && os(macOS)
+#if DEBUG
 import AppKit
 
 /// Debug builds only: `--demo --screenshot <file.png>` saves a full-resolution picture of the
