@@ -1,23 +1,32 @@
 #if DEBUG
 import AppKit
 
-/// Debug builds only: `--demo --screenshot <file.png>` saves a full-resolution picture of the
-/// app's window and quits. An app may capture its own windows without Screen Recording permission.
+/// Debug builds only: `--demo --screenshot=<file.png>` saves a full-resolution picture of the
+/// app's window and quits. Add `--size 1440x900` to resize the window first, in points. An app may capture its own windows without Screen Recording permission.
 enum DemoScreenshot {
     static let launchArgument = "--screenshot"
+    static let sizeArgument = "--size"
 
     static func saveIfRequested() async {
         let arguments = CommandLine.arguments
-        guard let index = arguments.firstIndex(of: launchArgument) else { return }
-        let path = index + 1 < arguments.count
-            ? arguments[index + 1]
-            : NSTemporaryDirectory() + "TreeDisk.png"
+        guard let argument = arguments.first(where: { $0.hasPrefix(launchArgument) }) else { return }
+        // The file is given as `--screenshot=<file>`. A separate argument would be taken by AppKit
+        // as a document to open, and the app would start without its window.
+        let given = argument.dropFirst(launchArgument.count).drop(while: { $0 == "=" })
+        let path = given.isEmpty ? NSTemporaryDirectory() + "TreeDisk.png" : String(given)
 
         // Let the window appear and become the active one, so it is drawn focused.
         NSApp.activate()
         try? await Task.sleep(for: .seconds(1.5))
-        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }),
-              let image = capture(window),
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else {
+            print("Screenshot failed")
+            return
+        }
+        if let size = requestedSize(in: arguments) {
+            window.setFrame(NSRect(origin: origin(for: size, on: window.screen), size: size), display: true)
+            try? await Task.sleep(for: .seconds(1))
+        }
+        guard let image = capture(window),
               let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
             print("Screenshot failed")
             return
@@ -29,6 +38,21 @@ enum DemoScreenshot {
             print("Screenshot failed: \(error.localizedDescription)")
         }
         NSApp.terminate(nil)
+    }
+
+    /// A place for the window that keeps it away from the pointer, so nothing is drawn hovered.
+    private static func origin(for size: NSSize, on screen: NSScreen?) -> NSPoint {
+        guard let area = (screen ?? NSScreen.main)?.visibleFrame else { return .zero }
+        let pointer = NSEvent.mouseLocation
+        let x = pointer.x > area.minX + size.width ? area.minX : area.maxX - size.width
+        let y = pointer.y > area.minY + size.height ? area.minY : area.maxY - size.height
+        return NSPoint(x: x, y: y)
+    }
+
+    private static func requestedSize(in arguments: [String]) -> NSSize? {
+        guard let index = arguments.firstIndex(of: sizeArgument), index + 1 < arguments.count else { return nil }
+        let parts = arguments[index + 1].split(separator: "x").compactMap { Double($0) }
+        return parts.count == 2 ? NSSize(width: parts[0], height: parts[1]) : nil
     }
 
     /// `CGWindowListCreateImage` is no longer in the SDK headers, so it is looked up at run time.
