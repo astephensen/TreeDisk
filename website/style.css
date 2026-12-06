@@ -36,14 +36,14 @@ header.site nav a.gh{display:inline-flex;align-items:center;gap:6px;vertical-ali
 .github:hover{border-color:var(--accent);color:var(--accent)}
 .hero .store img{height:56px;width:auto}
 .note{display:block;margin-top:12px;font-size:14px;color:var(--muted)}
-.shot{display:block;width:100%;height:auto;filter:drop-shadow(0 20px 40px rgba(0,0,0,.22)) drop-shadow(0 0 1px rgba(0,0,0,.35));margin:0 0 64px}
+.shot{display:block;width:100%;height:auto;filter:drop-shadow(0 0 .5px rgba(0,0,0,.35)) drop-shadow(0 3px 8px rgba(0,0,0,.12));margin:0 0 64px}
 .source{max-width:680px;margin:0 auto;padding-bottom:72px}
 .source h2{font-size:28px;letter-spacing:-.01em;margin:0 0 10px}
 .prompt{position:relative;margin-top:8px}
 .prompt pre{margin:0;padding:50px 22px 20px;background:var(--card);border:1px solid var(--line);border-radius:16px;font:14px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .prompt button{position:absolute;top:12px;right:12px;font:inherit;font-size:13px;font-weight:600;padding:5px 14px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--text);cursor:pointer}
 .prompt button:hover{border-color:var(--accent);color:var(--accent)}
-.features{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;padding-bottom:64px}
+.features{position:relative;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;padding-bottom:64px}
 .features div{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px}
 .features h2{font-size:18px;margin:0 0 6px}
 .features p{margin:0;color:var(--muted);font-size:15.5px}
