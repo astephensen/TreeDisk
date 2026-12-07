@@ -29,8 +29,13 @@ final class ScanModel {
 
     /// Navigation path from the root to the node at the centre of the chart.
     private(set) var stack: [FileNode] = [] {
-        didSet { layout = stack.last.map(SunburstLayout.init(center:)) }
+        didSet {
+            items = stack.last?.items().items ?? []
+            layout = stack.last.map { SunburstLayout(center: $0, items: items) }
+        }
     }
+    /// Everything directly inside the centre folder, largest first.
+    private(set) var items: [FileNode] = []
     private(set) var layout: SunburstLayout?
     /// Changes when the chart moves to a different folder, but not when its contents are refreshed.
     private(set) var navigationID = 0
@@ -178,7 +183,7 @@ final class ScanModel {
     /// showing (found again by name) instead of returning to the top.
     private func show(_ tree: FileNode, keepingNavigation: Bool) {
         var newStack = [tree]
-        var newHighlight: [FileNode]?
+        let oldHighlight = highlightedPath?.map(\.name)
         if keepingNavigation {
             for old in stack.dropFirst() {
                 guard let match = newStack[newStack.count - 1].children.first(where: {
@@ -186,22 +191,21 @@ final class ScanModel {
                 }) else { break }
                 newStack.append(match)
             }
-            if newStack.count == stack.count, var folder = newStack.last, let oldHighlight = highlightedPath {
-                var path: [FileNode] = []
-                for old in oldHighlight {
-                    guard let match = folder.children.first(where: { $0.name == old.name }) else { break }
-                    path.append(match)
-                    folder = match
-                }
-                if path.count == oldHighlight.count { newHighlight = path }
-            }
         }
-        if !keepingNavigation || newStack.count != stack.count { navigationID += 1 }
+        let isSameFolder = keepingNavigation && newStack.count == stack.count
+        if !isSameFolder { navigationID += 1 }
         root = tree
         stack = newStack
-        highlightedPath = newHighlight
+        // The highlighted item has a new node now; find it again by name.
+        highlightedPath = isSameFolder ? oldHighlight.flatMap(path(named:)) : nil
         if let rootURL { volume = Self.volumeInfo(for: rootURL) }
         phase = .finished
+    }
+
+    /// The item with these names (leading from the centre folder down), as drawn or listed now.
+    private func path(named names: [String]) -> [FileNode]? {
+        if names.count == 1 { return items.first { $0.name == names[0] }.map { [$0] } }
+        return layout?.segments.first { $0.node != nil && $0.path.map(\.name) == names }?.path
     }
 
     func cancelScan() {

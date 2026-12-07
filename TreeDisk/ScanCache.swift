@@ -1,3 +1,4 @@
+import Compression
 import CryptoKit
 import Foundation
 
@@ -14,7 +15,7 @@ nonisolated enum ScanCache {
     }
 
     private static let magic: UInt32 = 0x4545_5254 // "TREE"
-    private static let version: UInt8 = 1
+    private static let version: UInt8 = 2
     private static let maximumAge: TimeInterval = 30 * 24 * 3600
 
     @concurrent
@@ -33,7 +34,12 @@ nonisolated enum ScanCache {
     @concurrent
     static func save(_ root: FileNode, for url: URL, resume: ResumePoint?) async {
         guard let file = fileURL(for: url) else { return }
-        var writer = Writer()
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
+                                                 withIntermediateDirectories: true)
+        // Written under another name first, so a save that is interrupted leaves the old file intact.
+        let unfinished = file.appendingPathExtension("saving")
+        guard let output = CompressedOutput(unfinished) else { return }
+        var writer = Writer(output: output)
         writer.write(magic)
         writer.write(version)
         writer.write(url.path(percentEncoded: false))
@@ -44,10 +50,11 @@ nonisolated enum ScanCache {
             writer.write(resume.logID)
         }
         writer.write(root)
-        guard let compressed = try? (Data(writer.bytes) as NSData).compressed(using: .lzfse) else { return }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
-                                                 withIntermediateDirectories: true)
-        try? (compressed as Data).write(to: file, options: .atomic)
+        if output.finish(with: writer.bytes), rename(unfinished.path(percentEncoded: false),
+                                                     file.path(percentEncoded: false)) == 0 {
+        } else {
+            try? FileManager.default.removeItem(at: unfinished)
+        }
         removeOldFiles(in: file.deletingLastPathComponent())
     }
 
@@ -78,12 +85,78 @@ nonisolated enum ScanCache {
     // MARK: Format
     //
     // Header, then the tree in depth-first order. Per node: kind, name, optional file ID, then
-    // the size (files) or the children (directories; their sizes are sums, so not stored).
+    // the size (files) or the children and packed files (directories; their sizes are sums, so
+    // not stored).
 
     private static let hasFileID: UInt8 = 0x80
 
+    /// A file that compresses what is written to it. The tree of a whole drive is hundreds of
+    /// megabytes when written out, so it is compressed and saved a piece at a time instead of
+    /// being built up in memory first.
+    private final class CompressedOutput {
+        private static let capacity = 256 * 1024
+        private let stream = UnsafeMutablePointer<compression_stream>.allocate(capacity: 1)
+        private let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: capacity)
+        private let handle: FileHandle
+        private var hasFailed = false
+
+        init?(_ url: URL) {
+            guard FileManager.default.createFile(atPath: url.path(percentEncoded: false), contents: nil),
+                  let handle = try? FileHandle(forWritingTo: url),
+                  compression_stream_init(stream, COMPRESSION_STREAM_ENCODE, COMPRESSION_LZFSE) == COMPRESSION_STATUS_OK
+            else {
+                stream.deallocate()
+                buffer.deallocate()
+                return nil
+            }
+            self.handle = handle
+        }
+
+        deinit {
+            compression_stream_destroy(stream)
+            stream.deallocate()
+            buffer.deallocate()
+            try? handle.close()
+        }
+
+        func write(_ bytes: [UInt8]) {
+            process(bytes, isLast: false)
+        }
+
+        /// Writes the last piece. Returns `false` if anything went wrong along the way.
+        func finish(with bytes: [UInt8]) -> Bool {
+            process(bytes, isLast: true)
+            return !hasFailed
+        }
+
+        private func process(_ bytes: [UInt8], isLast: Bool) {
+            guard !hasFailed else { return }
+            bytes.withUnsafeBufferPointer { source in
+                stream.pointee.src_ptr = source.baseAddress ?? UnsafePointer(buffer)
+                stream.pointee.src_size = source.count
+                while true {
+                    stream.pointee.dst_ptr = buffer
+                    stream.pointee.dst_size = Self.capacity
+                    let status = compression_stream_process(stream, isLast ? Int32(COMPRESSION_STREAM_FINALIZE.rawValue) : 0)
+                    let produced = Self.capacity - stream.pointee.dst_size
+                    do {
+                        if produced > 0 { try handle.write(contentsOf: UnsafeBufferPointer(start: buffer, count: produced)) }
+                    } catch {
+                        hasFailed = true
+                    }
+                    if status == COMPRESSION_STATUS_ERROR { hasFailed = true }
+                    if hasFailed || status == COMPRESSION_STATUS_END { return }
+                    // Done with this piece once it is all taken in and the output wasn't cut short.
+                    if !isLast, stream.pointee.src_size == 0, produced < Self.capacity { return }
+                }
+            }
+        }
+    }
+
     private struct Writer {
+        /// What has been written but not yet passed on to `output`.
         var bytes: [UInt8] = []
+        let output: CompressedOutput
 
         mutating func write<T: FixedWidthInteger>(_ value: T) {
             withUnsafeBytes(of: value.littleEndian) { bytes.append(contentsOf: $0) }
@@ -107,6 +180,10 @@ nonisolated enum ScanCache {
         }
 
         mutating func write(_ node: FileNode) {
+            if bytes.count >= 256 * 1024 {
+                output.write(bytes)
+                bytes.removeAll(keepingCapacity: true)
+            }
             let kind: UInt8 = switch node.kind {
             case .file: 0
             case .directory: 1
@@ -125,6 +202,9 @@ nonisolated enum ScanCache {
             case .directory:
                 writeVariableLength(UInt64(node.children.count))
                 for child in node.children { write(child) }
+                writeVariableLength(UInt64(node.files.count))
+                writeVariableLength(UInt64(node.files.bytes.count))
+                bytes.append(contentsOf: node.files.bytes)
             case .unreadableDirectory, .cloudOnlyDirectory:
                 break
             }
@@ -191,7 +271,13 @@ nonisolated enum ScanCache {
                 children.reserveCapacity(count)
                 for _ in 0..<count { children.append(try readNode()) }
                 // Children were written in sorted order.
-                return FileNode(directoryNamed: name, fileID: fileID, sortedChildren: children)
+                let fileCount = Int(clamping: try readVariableLength())
+                let length = Int(clamping: try readVariableLength())
+                guard length <= bytes.count - offset,
+                      let files = PackedFiles(stored: UnsafeRawBufferPointer(rebasing: bytes[offset..<offset + length]),
+                                              count: fileCount) else { throw Malformed() }
+                offset += length
+                return FileNode(directoryNamed: name, fileID: fileID, sortedChildren: children, files: files)
             case 2:
                 return FileNode(name: name, kind: .unreadableDirectory, size: 0, fileCount: 0, fileID: fileID)
             case 3:

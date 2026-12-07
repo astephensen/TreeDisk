@@ -50,25 +50,30 @@ nonisolated struct SunburstLayout {
     let segments: [SunburstSegment]
     private let segmentsByRing: [Int: [SunburstSegment]]
 
-    init(center: FileNode) {
+    /// `items` are the centre's contents (`center.items()`), passed in so the innermost ring
+    /// is made of the same nodes as the list beside the chart.
+    init(center: FileNode, items: [FileNode]) {
         self.center = center
         var segments: [SunburstSegment] = []
         if center.size > 0 {
-            Self.layOut(center, path: [], start: 0, end: 2 * .pi, ring: 1, into: &segments)
+            Self.layOut(center, items: items, path: [], start: 0, end: 2 * .pi, ring: 1, into: &segments)
         }
         self.segments = segments
         self.segmentsByRing = Dictionary(grouping: segments, by: \.ring)
     }
 
-    private static func layOut(_ parent: FileNode, path: [FileNode], start: Double, end: Double,
-                               ring: Int, into segments: inout [SunburstSegment]) {
+    private static func layOut(_ parent: FileNode, items: [FileNode]? = nil, path: [FileNode],
+                               start: Double, end: Double, ring: Int, into segments: inout [SunburstSegment]) {
         guard ring <= ringCount, parent.size > 0 else { return }
         let scale = (end - start) / Double(parent.size)
         var angle = start
-        var smallCount = 0
-        var smallSize: Int64 = 0
+        // Only files big enough for a wedge are worth making nodes for; the rest stay packed.
+        let contents = items.map { (items: $0, rest: (count: 0, size: Int64(0))) }
+            ?? parent.items(atLeast: max(1, Int64((minimumSpan / scale).rounded(.down))))
+        var smallCount = contents.rest.count
+        var smallSize = contents.rest.size
 
-        for child in parent.children where child.size > 0 {
+        for child in contents.items where child.size > 0 {
             let span = Double(child.size) * scale
             if span < minimumSpan {
                 // Children are sorted largest-first, so everything after this is small too.

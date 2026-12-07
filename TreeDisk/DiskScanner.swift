@@ -218,10 +218,10 @@ nonisolated enum DiskScanner {
             return FileNode(name: name, kind: .unreadableDirectory, size: 0, fileCount: 0, fileID: fileID)
         case .alreadyScanned:
             return FileNode(directoryNamed: name, fileID: fileID, children: [])
-        case .contents(let files, let subdirectories):
+        case .contents(let nodes, let files, let subdirectories):
             let children = await run(subdirectories.map { .scan(name: $0.name, id: $0.id) }, in: path,
                                      depth: depth, progress: progress)
-            return FileNode(directoryNamed: name, fileID: fileID, children: files + children)
+            return FileNode(directoryNamed: name, fileID: fileID, children: nodes + children, files: files)
         }
     }
 
@@ -235,6 +235,7 @@ nonisolated enum DiskScanner {
 
         let oldDirectories = directories(in: old)
         var children: [FileNode] = []
+        var files = old.files
         var jobs: [Job] = []
 
         if needsListing(changes, oldDirectories) {
@@ -245,8 +246,9 @@ nonisolated enum DiskScanner {
             case .alreadyScanned:
                 progress.links.releaseAll(in: old)
                 return FileNode(directoryNamed: old.name, fileID: old.fileID, children: [])
-            case .contents(let files, let subdirectories):
-                children = files
+            case .contents(let nodes, let listedFiles, let subdirectories):
+                children = nodes
+                files = listedFiles
                 var kept: Set<String> = []
                 for (name, id) in subdirectories {
                     // Same name but a different folder (replaced, or moved over) is scanned afresh.
@@ -276,7 +278,7 @@ nonisolated enum DiskScanner {
         }
 
         children += await run(jobs, in: path, depth: depth, progress: progress)
-        return FileNode(directoryNamed: old.name, fileID: old.fileID, children: children)
+        return FileNode(directoryNamed: old.name, fileID: old.fileID, children: children, files: files)
     }
 
     private static func run(_ jobs: [Job], in path: String, depth: Int, progress: ScanProgress) async -> [FileNode] {
@@ -329,8 +331,9 @@ nonisolated enum DiskScanner {
     // MARK: Reading one directory
 
     private enum Listing {
-        /// Nodes for everything that needs no further scanning, and the subdirectories that do.
-        case contents(files: [FileNode], subdirectories: [(name: String, id: FileID)])
+        /// Nodes for the entries that need one and no further scanning, the ordinary files, and
+        /// the subdirectories still to scan.
+        case contents(nodes: [FileNode], files: PackedFiles, subdirectories: [(name: String, id: FileID)])
         case unreadable
         /// A folder already scanned through another path (firmlink, directory hard link);
         /// left out so its contents are never counted twice.
@@ -350,7 +353,8 @@ nonisolated enum DiskScanner {
         }
         progress.didVisitDirectory(path)
 
-        var files: [FileNode] = []
+        var nodes: [FileNode] = []
+        var files: [(name: String, size: Int64)] = []
         var subdirectories: [(name: String, id: FileID)] = []
         var totalSize: Int64 = 0
 
@@ -362,7 +366,7 @@ nonisolated enum DiskScanner {
                 // A directory that is a mount point belongs to a different volume.
                 if isMountPoint { return }
                 if flags & datalessFlag != 0 {
-                    files.append(FileNode(name: name, kind: .cloudOnlyDirectory, size: 0, fileCount: 0, fileID: id))
+                    nodes.append(FileNode(name: name, kind: .cloudOnlyDirectory, size: 0, fileCount: 0, fileID: id))
                 } else {
                     subdirectories.append((name, id))
                 }
@@ -373,15 +377,19 @@ nonisolated enum DiskScanner {
                     size = 0 // another link to this file is already counted
                 }
                 totalSize += size
-                files.append(FileNode(name: name, kind: .file, size: size, fileCount: 1,
-                                      fileID: isHardLinked ? id : nil))
+                if isHardLinked {
+                    // Kept as a node so its file ID stays known (see `LinkRegistry`).
+                    nodes.append(FileNode(name: name, kind: .file, size: size, fileCount: 1, fileID: id))
+                } else {
+                    files.append((name, size))
+                }
             }
         }
 
         let ok = listBulk(fd, add: add) || listWithReaddir(fd, add: add)
         guard ok else { return .unreadable }
-        progress.didFindFiles(count: files.count, size: totalSize)
-        return .contents(files: files, subdirectories: subdirectories)
+        progress.didFindFiles(count: nodes.count + files.count, size: totalSize)
+        return .contents(nodes: nodes, files: PackedFiles(files), subdirectories: subdirectories)
     }
 
     private typealias AddEntry = (_ name: String, _ type: UInt32, _ flags: UInt32, _ isMountPoint: Bool,

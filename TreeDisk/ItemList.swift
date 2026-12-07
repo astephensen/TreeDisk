@@ -8,7 +8,7 @@ struct ItemList: View {
     var body: some View {
         List {
             Section {
-                ForEach(folder.children) { child in
+                ForEach(model.items) { child in
                     ItemRow(node: child, parentSize: folder.size,
                             isHighlighted: model.highlightedPath?.first === child)
                         .contentShape(Rectangle())
@@ -25,11 +25,11 @@ struct ItemList: View {
                         .contextMenu { ItemActions(model: model, path: [child]) }
                 }
             } header: {
-                Text("\(folder.children.count.formatted()) items")
+                Text("\(model.items.count.formatted()) items")
             }
         }
         .overlay {
-            if folder.children.isEmpty {
+            if model.items.isEmpty {
                 ContentUnavailableView(
                     folder.kind == .unreadableDirectory ? "Couldn’t Read Folder" : "Empty Folder",
                     systemImage: "folder")
